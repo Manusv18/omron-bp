@@ -1,0 +1,1126 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>บันทึกความดันโลหิต — Omron HEM-7183-CAP</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap');
+    body {
+      font-family: 'Noto Sans Thai', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #F4F7FA;
+      color: #0F172A;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .lcd-preview {
+      font-family: 'Inter', monospace;
+      letter-spacing: 0.04em;
+    }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden transform transition-all duration-300">
+    <div id="toastInner" class="flex items-center gap-2.5 rounded-xl bg-slate-900 px-4 py-3 text-sm font-medium text-white shadow-lg">
+      <i id="toastIcon" data-lucide="check-circle-2" class="h-4 w-4 text-emerald-400"></i>
+      <span id="toastText"></span>
+    </div>
+  </div>
+
+  <!-- Google Sheets Modal -->
+  <div id="sheetModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+    <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+            <i data-lucide="sheet" class="h-5 w-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900">เชื่อมต่อ Google Sheets</h3>
+            <p class="text-xs text-slate-500">ซิงก์ข้อมูลความดันเปิดดูข้ามเครื่องได้ทันที</p>
+          </div>
+        </div>
+        <button id="closeSheetModalBtn" type="button" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+          <i data-lucide="x" class="h-4 w-4"></i>
+        </button>
+      </div>
+
+      <div class="mt-4 space-y-3">
+        <div>
+          <label for="sheetUrlInput" class="mb-1 block text-xs font-semibold text-slate-700">Apps Script Web App URL</label>
+          <input id="sheetUrlInput" type="url" placeholder="https://script.google.com/macros/s/....../exec"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-[#0F4C81] focus:outline-none focus:ring-2 focus:ring-[#0F4C81]/20" />
+        </div>
+        <div>
+          <label for="sheetTokenInput" class="mb-1 block text-xs font-semibold text-slate-700">รหัสผ่านลับ (Token - ถ้าตั้งไว้)</label>
+          <input id="sheetTokenInput" type="text" placeholder="เช่น my-bp-2026 (เว้นว่างได้หากไม่ตั้ง)"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-[#0F4C81] focus:outline-none focus:ring-2 focus:ring-[#0F4C81]/20" />
+        </div>
+        <div id="sheetSyncStatus" class="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+          สถานะ: ยังไม่ได้เชื่อมต่อ (บันทึกเฉพาะในเครื่องนี้)
+        </div>
+      </div>
+
+      <div class="mt-5 flex flex-wrap items-center justify-between gap-2">
+        <button id="disconnectSheetBtn" type="button" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50">ยกเลิกเชื่อมต่อ</button>
+        <div class="flex items-center gap-2">
+          <button id="syncNowBtn" type="button" class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">ดึงข้อมูลล่าสุด</button>
+          <button id="saveSheetConfigBtn" type="button" class="rounded-lg bg-[#0F4C81] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0b3c66]">บันทึก & เชื่อมต่อ</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Modal -->
+  <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+    <div class="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+      <div class="flex items-start gap-3">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-600">
+          <i data-lucide="alert-triangle" class="h-5 w-5"></i>
+        </div>
+        <div>
+          <h3 id="confirmTitle" class="text-base font-semibold text-slate-900">ยืนยันการดำเนินการ</h3>
+          <p id="confirmMessage" class="mt-1 text-sm text-slate-600"></p>
+        </div>
+      </div>
+      <div class="mt-5 flex justify-end gap-2">
+        <button id="confirmCancelBtn" type="button" class="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">ยกเลิก</button>
+        <button id="confirmOkBtn" type="button" class="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700">ยืนยันลบ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-md">
+    <div class="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+      <div class="flex min-w-0 items-center gap-3">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F4C81] text-white shadow-sm">
+          <i data-lucide="heart-pulse" class="h-5 w-5"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="truncate text-base font-bold text-slate-900 sm:text-lg">บันทึกความดันโลหิต</h1>
+          <p class="truncate text-xs text-slate-500">Omron HEM-7183-CAP (EZ Power • กรอกด่วน / จำลอง OCR)</p>
+        </div>
+      </div>
+      <div class="flex shrink-0 items-center gap-2">
+        <button id="openSheetModalBtn" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 sm:text-sm">
+          <span id="sheetStatusDot" class="h-2 w-2 rounded-full bg-slate-300"></span>
+          <i data-lucide="sheet" class="h-4 w-4 text-emerald-600"></i>
+          <span class="hidden sm:inline">Google Sheets</span>
+          <span class="sm:hidden">Sheets</span>
+        </button>
+        <button id="exportCsvBtn" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 sm:text-sm">
+          <i data-lucide="download" class="h-4 w-4 text-[#0F4C81]"></i>
+          <span class="hidden sm:inline">Export CSV</span>
+          <span class="sm:hidden">CSV</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-6 sm:py-6">
+
+    <!-- Sample Data Notice & Alert Banner -->
+    <div id="sampleNotice" class="hidden items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs text-sky-900 sm:text-sm">
+      <div class="flex items-center gap-2">
+        <i data-lucide="info" class="h-4 w-4 shrink-0 text-sky-600"></i>
+        <span>กำลังแสดงข้อมูลตัวอย่างเริ่มต้น เพื่อให้ลองดูกราฟและรายงานได้ทันที</span>
+      </div>
+      <button id="clearAllBtn" type="button" class="shrink-0 rounded-md bg-white px-2.5 py-1 text-xs font-semibold text-sky-800 shadow-xs ring-1 ring-sky-200 hover:bg-sky-100">ล้างข้อมูลตัวอย่าง</button>
+    </div>
+
+    <div id="bpAlertBanner" class="hidden rounded-xl border px-4 py-3 text-sm"></div>
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-500">ค่าล่าสุด</span>
+          <span id="kpiLatestBadge" class="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">ยังไม่มีข้อมูล</span>
+        </div>
+        <div id="kpiLatestValue" class="tabular-nums mt-2 text-2xl font-bold text-slate-900">-- / -- <span class="text-xs font-medium text-slate-400">mmHg</span></div>
+        <div id="kpiLatestSub" class="mt-1 text-xs text-slate-500">ชีพจร -- bpm</div>
+      </div>
+
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-500">ค่าเฉลี่ย 7 วันล่าสุด</span>
+          <i data-lucide="activity" class="h-4 w-4 text-[#0D9488]"></i>
+        </div>
+        <div id="kpiAvgValue" class="tabular-nums mt-2 text-2xl font-bold text-slate-900">-- / -- <span class="text-xs font-medium text-slate-400">mmHg</span></div>
+        <div id="kpiAvgSub" class="mt-1 text-xs text-slate-500">ชีพจรเฉลี่ย -- bpm</div>
+      </div>
+
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-500">จำนวนครั้งที่บันทึก</span>
+          <i data-lucide="clipboard-list" class="h-4 w-4 text-[#0F4C81]"></i>
+        </div>
+        <div id="kpiCountValue" class="tabular-nums mt-2 text-2xl font-bold text-slate-900">0 <span class="text-xs font-medium text-slate-400">ครั้ง</span></div>
+        <div id="kpiCountSub" class="mt-1 text-xs text-slate-500">เกณฑ์ความดันสูงที่บ้าน ≥ 135/85</div>
+      </div>
+
+      <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-500">สูงกว่าเกณฑ์ (≥135/85)</span>
+          <i data-lucide="alert-circle" class="h-4 w-4 text-amber-500"></i>
+        </div>
+        <div id="kpiHighValue" class="tabular-nums mt-2 text-2xl font-bold text-slate-900">0 <span class="text-xs font-medium text-slate-400">ครั้ง</span></div>
+        <div id="kpiHighSub" class="mt-1 text-xs text-slate-500">หัวใจเต้นผิดปกติ 0 ครั้ง</div>
+      </div>
+    </section>
+
+    <!-- Main Grid: Entry Form + Chart -->
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+
+      <!-- Left: Entry & Simulated OCR Form -->
+      <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-5">
+        <div class="mb-4 flex items-center justify-between gap-2">
+          <h2 class="text-base font-bold text-slate-900">บันทึกค่าใหม่</h2>
+          <span class="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">SYS 60–260 • DIA 40–215</span>
+        </div>
+
+        <!-- OCR Photo Upload & Demo Trigger -->
+        <div class="mb-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/80 p-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-xs font-semibold text-slate-700">
+              <i data-lucide="camera" class="h-4 w-4 text-[#0F4C81]"></i>
+              <span>ถ่ายรูปหน้าจอ Omron (จำลอง OCR)</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="demoOcrBtn" type="button" class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-[#0F4C81] hover:bg-slate-50">
+                ลองภาพจำลอง
+              </button>
+              <label for="photoInput" class="cursor-pointer rounded-lg bg-[#0F4C81] px-2.5 py-1.5 text-xs font-medium text-white hover:bg-[#0b3c66]">
+                ถ่าย / เลือกรูป
+              </label>
+              <input id="photoInput" type="file" accept="image/*" capture="environment" class="hidden" />
+            </div>
+          </div>
+
+          <!-- OCR Preview Box -->
+          <div id="ocrPreviewBox" class="mt-3 hidden rounded-lg border border-slate-200 bg-white p-3">
+            <div class="flex items-center gap-3">
+              <img id="ocrPreviewImg" alt="ตัวอย่างหน้าจอที่เลือก" class="h-16 w-16 rounded-lg border border-slate-200 object-cover" />
+              <div id="ocrSimulatedLcd" class="lcd-preview hidden h-16 w-20 shrink-0 flex-col justify-center rounded-lg border-2 border-slate-700 bg-[#d8e3d0] px-2 py-1 text-right text-[11px] font-bold leading-tight text-slate-900">
+                <div id="lcdSys">128</div>
+                <div id="lcdDia">82</div>
+                <div id="lcdPulse" class="text-[10px]">74</div>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div id="ocrStatusText" class="flex items-center gap-1.5 text-xs font-semibold text-slate-800"></div>
+                <p id="ocrHintText" class="mt-0.5 text-[11px] text-slate-500"></p>
+              </div>
+            </div>
+          </div>
+          <p class="mt-2 text-[11px] text-slate-500">
+            หมายเหตุ: โหมดตัวอย่างนี้จำลองผลการอ่าน OCR บนเบราว์เซอร์ (ไม่ได้ส่งรูปไปยังเซิร์ฟเวอร์ AI จริง)
+          </p>
+        </div>
+
+        <!-- Form -->
+        <form id="bpForm" class="space-y-3.5" novalidate>
+          <div class="grid grid-cols-3 gap-2.5">
+            <div>
+              <label for="sysInput" class="mb-1 block text-xs font-semibold text-slate-700">SYS <span class="font-normal text-slate-400">(ตัวบน)</span></label>
+              <input id="sysInput" type="number" inputmode="numeric" min="60" max="260" placeholder="120" required
+                class="tabular-nums w-full rounded-xl border border-slate-300 px-3 py-3 text-center text-xl font-bold text-slate-900 focus:border-[#0F4C81] focus:outline-none focus:ring-2 focus:ring-[#0F4C81]/20" />
+            </div>
+            <div>
+              <label for="diaInput" class="mb-1 block text-xs font-semibold text-slate-700">DIA <span class="font-normal text-slate-400">(ตัวล่าง)</span></label>
+              <input id="diaInput" type="number" inputmode="numeric" min="40" max="215" placeholder="80" required
+                class="tabular-nums w-full rounded-xl border border-slate-300 px-3 py-3 text-center text-xl font-bold text-slate-900 focus:border-[#0F4C81] focus:outline-none focus:ring-2 focus:ring-[#0F4C81]/20" />
+            </div>
+            <div>
+              <label for="pulseInput" class="mb-1 block text-xs font-semibold text-slate-700">PULSE <span class="font-normal text-slate-400">(ชีพจร)</span></label>
+              <input id="pulseInput" type="number" inputmode="numeric" min="40" max="180" placeholder="72" required
+                class="tabular-nums w-full rounded-xl border border-slate-300 px-3 py-3 text-center text-xl font-bold text-slate-900 focus:border-[#0F4C81] focus:outline-none focus:ring-2 focus:ring-[#0F4C81]/20" />
+            </div>
+          </div>
+
+          <div id="formError" class="hidden rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"></div>
+
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label for="measuredAtInput" class="mb-1 block text-xs font-medium text-slate-600">วันและเวลาที่วัด</label>
+              <input id="measuredAtInput" type="datetime-local" required
+                class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs text-slate-800 focus:border-[#0F4C81] focus:outline-none focus:ring-2 focus:ring-[#0F4C81]/20" />
+            </div>
+            <div>
+              <label for="periodSelect" class="mb-1 block text-xs font-medium text-slate-600">ช่วงเวลา</label>
+              <select id="periodSelect"
+                class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-800 focus:border-[#0F4C81] focus:outline-none focus:ring-2 focus:ring-[#0F4C81]/20">
+                <option value="เช้า">เช้า (ก่อนอาหาร/ยา)</option>
+                <option value="เย็น">เย็น (ก่อนนอน)</option>
+                <option value="อื่นๆ">ช่วงเวลาอื่น</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2">
+            <div class="flex items-center gap-3 text-xs">
+              <span class="font-medium text-slate-600">แขน:</span>
+              <label class="inline-flex cursor-pointer items-center gap-1">
+                <input type="radio" name="arm" value="ซ้าย" checked class="accent-[#0F4C81]" /> ซ้าย
+              </label>
+              <label class="inline-flex cursor-pointer items-center gap-1">
+                <input type="radio" name="arm" value="ขวา" class="accent-[#0F4C81]" /> ขวา
+              </label>
+            </div>
+            <label class="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700">
+              <input id="irregularInput" type="checkbox" class="h-3.5 w-3.5 rounded accent-rose-600" />
+              <span>พบหัวใจเต้นผิดปกติ</span>
+            </label>
+          </div>
+
+          <div>
+            <label for="noteInput" class="mb-1 block text-xs font-medium text-slate-600">โน้ตเพิ่มเติม (ไม่บังคับ)</label>
+            <input id="noteInput" type="text" placeholder="เช่น หลังพัก 5 นาที, ทานยาแล้ว, รู้สึกเพลีย"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-[#0F4C81] focus:outline-none focus:ring-2 focus:ring-[#0F4C81]/20" />
+          </div>
+
+          <button type="submit" class="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#0f766e] active:scale-[0.99]">
+            <i data-lucide="save" class="h-4 w-4"></i>
+            <span>ยืนยันและบันทึกค่า</span>
+          </button>
+        </form>
+      </section>
+
+      <!-- Right: Trend Chart -->
+      <section class="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-7">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">กราฟแนวโน้มความดันโลหิต</h2>
+            <p class="text-xs text-slate-500">เส้นประแสดงเกณฑ์ความดันสูงเมื่อวัดที่บ้าน (135 / 85 mmHg)</p>
+          </div>
+          <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+            <input id="togglePulseChart" type="checkbox" class="accent-[#7C3AED]" />
+            <span>แสดงชีพจร</span>
+          </label>
+        </div>
+
+        <!-- Filter Pills -->
+        <div id="filterBar" class="mb-3 flex flex-wrap gap-1.5">
+          <button type="button" data-filter="all" class="filter-btn rounded-full bg-[#0F4C81] px-3 py-1 text-xs font-semibold text-white">ทั้งหมด</button>
+          <button type="button" data-filter="7d" class="filter-btn rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200">7 วันล่าสุด</button>
+          <button type="button" data-filter="เช้า" class="filter-btn rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200">เฉพาะเช้า</button>
+          <button type="button" data-filter="เย็น" class="filter-btn rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200">เฉพาะเย็น</button>
+        </div>
+
+        <div class="relative h-72 w-full flex-1">
+          <canvas id="bpChart"></canvas>
+          <div id="chartEmptyState" class="absolute inset-0 hidden flex-col items-center justify-center rounded-xl bg-slate-50 text-center">
+            <i data-lucide="line-chart" class="h-8 w-8 text-slate-300"></i>
+            <p class="mt-2 text-xs font-medium text-slate-500">ยังไม่มีข้อมูลในช่วงที่เลือก</p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- History Table -->
+    <section class="rounded-2xl border border-slate-200 bg-white shadow-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">ประวัติการบันทึก</h2>
+          <p id="historySummary" class="text-xs text-slate-500">แสดงเรียงจากล่าสุด</p>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[640px] text-left text-sm">
+          <thead class="border-b border-slate-100 bg-slate-50/70 text-xs font-semibold text-slate-500">
+            <tr>
+              <th class="px-5 py-3">วัน/เวลา</th>
+              <th class="px-3 py-3">ช่วง</th>
+              <th class="px-3 py-3">SYS / DIA (mmHg)</th>
+              <th class="px-3 py-3">ชีพจร</th>
+              <th class="px-3 py-3">สถานะ</th>
+              <th class="px-3 py-3">หมายเหตุ</th>
+              <th class="px-4 py-3 text-right">จัดการ</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody" class="divide-y divide-slate-100 text-xs sm:text-sm"></tbody>
+        </table>
+      </div>
+      <div id="historyEmpty" class="hidden py-10 text-center text-sm text-slate-500">
+        ยังไม่มีรายการบันทึก กรอกค่าความดันด้านบนเพื่อเริ่มต้น
+      </div>
+    </section>
+
+    <p class="pb-4 text-center text-[11px] text-slate-400">
+      เกณฑ์เตือนเบื้องต้นอ้างอิงจากการวัดความดันที่บ้านของเครื่อง Omron HEM-7183 (≥ 135/85 mmHg) เพื่อการติดตามเท่านั้น ไม่ใช่การวินิจฉัยทางการแพทย์
+    </p>
+  </main>
+
+  <script>
+    const STORAGE_KEY = 'omron_7183_bp_records_v1';
+    const SAMPLE_FLAG_KEY = 'omron_7183_bp_is_sample_v1';
+    const SHEET_CONFIG_KEY = 'omron_7183_sheet_config_v1';
+
+    function loadSheetConfig() {
+      try {
+        const raw = localStorage.getItem(SHEET_CONFIG_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed.url === 'string') return { url: parsed.url.trim(), token: String(parsed.token || '').trim() };
+        }
+      } catch (e) { /* ignore */ }
+      return { url: '', token: '' };
+    }
+
+    function saveSheetConfig(cfg) {
+      try {
+        localStorage.setItem(SHEET_CONFIG_KEY, JSON.stringify({ url: cfg.url.trim(), token: cfg.token.trim() }));
+      } catch (e) { /* ignore */ }
+    }
+
+    let sheetConfig = loadSheetConfig();
+
+    function updateSheetIndicator(statusText, stateType) {
+      const dot = document.getElementById('sheetStatusDot');
+      const box = document.getElementById('sheetSyncStatus');
+      if (stateType === 'connected') {
+        dot.className = 'h-2 w-2 rounded-full bg-emerald-500';
+        box.className = 'rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800';
+      } else if (stateType === 'error') {
+        dot.className = 'h-2 w-2 rounded-full bg-rose-500';
+        box.className = 'rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700';
+      } else if (stateType === 'syncing') {
+        dot.className = 'h-2 w-2 animate-pulse rounded-full bg-amber-500';
+        box.className = 'rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800';
+      } else {
+        dot.className = 'h-2 w-2 rounded-full bg-slate-300';
+        box.className = 'rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600';
+      }
+      box.textContent = statusText;
+    }
+
+    async function fetchFromGoogleSheet(showFeedback = false) {
+      if (!sheetConfig.url) {
+        updateSheetIndicator('สถานะ: ยังไม่ได้เชื่อมต่อ (บันทึกเฉพาะในเครื่องนี้)', 'idle');
+        return false;
+      }
+      if (!sheetConfig.url.startsWith('https://script.google.com/')) {
+        updateSheetIndicator('URL ต้องขึ้นต้นด้วย https://script.google.com/ และลงท้ายด้วย /exec', 'error');
+        if (showFeedback) showToast('URL ของ Apps Script ไม่ถูกต้อง', true);
+        return false;
+      }
+      updateSheetIndicator('กำลังดึงข้อมูลจาก Google Sheets...', 'syncing');
+      try {
+        const sep = sheetConfig.url.includes('?') ? '&' : '?';
+        const url = `${sheetConfig.url}${sep}action=list&token=${encodeURIComponent(sheetConfig.token)}`;
+        const res = await fetch(url, { method: 'GET' });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          throw new Error(data.error || 'ดึงข้อมูลไม่สำเร็จ');
+        }
+        const rows = Array.isArray(data.records) ? data.records : [];
+        state.records = rows.map((r) => ({
+          id: String(r.id || ('gs-' + Math.random().toString(36).slice(2))),
+          measuredAt: String(r.measuredAt || ''),
+          period: String(r.period || 'อื่นๆ'),
+          sys: Number(r.sys),
+          dia: Number(r.dia),
+          pulse: Number(r.pulse),
+          arm: String(r.arm || 'ซ้าย'),
+          irregular: Boolean(r.irregular === true || r.irregular === 'true' || r.irregular === 'ใช่'),
+          note: String(r.note || '')
+        })).filter((r) => r.sys > 0 && r.dia > 0);
+        state.isSample = false;
+        saveState(state.records, false);
+        renderAll();
+        updateSheetIndicator(`เชื่อมต่อแล้ว • ซิงก์สำเร็จ ${state.records.length} รายการ`, 'connected');
+        if (showFeedback) showToast(`ซิงก์ข้อมูลจาก Google Sheets แล้ว (${state.records.length} รายการ)`);
+        return true;
+      } catch (err) {
+        updateSheetIndicator(`เชื่อมต่อไม่สำเร็จ: ${err.message}`, 'error');
+        if (showFeedback) showToast(`ซิงก์ไม่สำเร็จ: ${err.message}`, true);
+        return false;
+      }
+    }
+
+    async function postToGoogleSheet(payload) {
+      if (!sheetConfig.url) return false;
+      try {
+        const res = await fetch(sheetConfig.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ ...payload, token: sheetConfig.token })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || 'ส่งข้อมูลไม่สำเร็จ');
+        updateSheetIndicator(`เชื่อมต่อแล้ว • อัปเดตล่าสุด ${new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}`, 'connected');
+        return true;
+      } catch (err) {
+        updateSheetIndicator(`ส่งข้อมูลไม่สำเร็จ: ${err.message}`, 'error');
+        showToast('บันทึกในเครื่องแล้ว แต่ซิงก์ Google Sheets ไม่สำเร็จ', true);
+        return false;
+      }
+    }
+
+    function makeSampleRecords() {
+      const now = new Date();
+      const entries = [
+        { daysAgo: 6, hour: 7, min: 15, period: 'เช้า', sys: 126, dia: 81, pulse: 72, arm: 'ซ้าย', irregular: false, note: 'ตื่นนอน พัก 5 นาที' },
+        { daysAgo: 6, hour: 21, min: 0, period: 'เย็น', sys: 132, dia: 84, pulse: 75, arm: 'ซ้าย', irregular: false, note: 'ก่อนนอน' },
+        { daysAgo: 5, hour: 7, min: 25, period: 'เช้า', sys: 124, dia: 79, pulse: 70, arm: 'ซ้าย', irregular: false, note: 'ปกติ' },
+        { daysAgo: 4, hour: 7, min: 10, period: 'เช้า', sys: 138, dia: 87, pulse: 79, arm: 'ซ้าย', irregular: false, note: 'นอนน้อยเมื่อคืน' },
+        { daysAgo: 3, hour: 20, min: 45, period: 'เย็น', sys: 130, dia: 82, pulse: 74, arm: 'ซ้าย', irregular: false, note: 'หลังทานยาเย็น' },
+        { daysAgo: 2, hour: 7, min: 30, period: 'เช้า', sys: 122, dia: 78, pulse: 69, arm: 'ซ้าย', irregular: false, note: '' },
+        { daysAgo: 1, hour: 21, min: 15, period: 'เย็น', sys: 136, dia: 86, pulse: 78, arm: 'ซ้าย', irregular: true, note: 'ดื่มกาแฟตอนบ่าย' },
+        { daysAgo: 0, hour: 7, min: 20, period: 'เช้า', sys: 128, dia: 81, pulse: 71, arm: 'ซ้าย', irregular: false, note: 'ก่อนอาหารเช้า' }
+      ];
+      return entries.map((e, idx) => {
+        const d = new Date(now);
+        d.setDate(now.getDate() - e.daysAgo);
+        d.setHours(e.hour, e.min, 0, 0);
+        return {
+          id: 'sample-' + (idx + 1),
+          measuredAt: toLocalDateTimeInput(d),
+          period: e.period,
+          sys: e.sys,
+          dia: e.dia,
+          pulse: e.pulse,
+          arm: e.arm,
+          irregular: e.irregular,
+          note: e.note
+        };
+      });
+    }
+
+    function toLocalDateTimeInput(date) {
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    function formatThaiDateTime(isoLocal) {
+      const d = new Date(isoLocal);
+      if (isNaN(d.getTime())) return isoLocal;
+      return d.toLocaleString('th-TH', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    }
+
+    function formatShortLabel(isoLocal) {
+      const d = new Date(isoLocal);
+      if (isNaN(d.getTime())) return isoLocal;
+      return d.toLocaleString('th-TH', { day: 'numeric', month: 'short' }) + ' ' +
+        d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function classifyBP(sys, dia) {
+      if (sys >= 180 || dia >= 120) {
+        return { label: 'สูงมาก', level: 'crisis', badgeClass: 'bg-rose-100 text-rose-800 ring-1 ring-rose-200' };
+      }
+      if (sys >= 135 || dia >= 85) {
+        return { label: 'สูงกว่าเกณฑ์', level: 'high', badgeClass: 'bg-amber-100 text-amber-800 ring-1 ring-amber-200' };
+      }
+      if (sys < 90 || dia < 60) {
+        return { label: 'ค่อนข้างต่ำ', level: 'low', badgeClass: 'bg-sky-100 text-sky-800 ring-1 ring-sky-200' };
+      }
+      return { label: 'ปกติ', level: 'normal', badgeClass: 'bg-emerald-100 text-emerald-800 ring-1 ring-emerald-200' };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            const isSample = localStorage.getItem(SAMPLE_FLAG_KEY) === 'true';
+            return { records: parsed, isSample };
+          }
+        }
+      } catch (e) { /* storage blocked */ }
+      const samples = makeSampleRecords();
+      saveState(samples, true);
+      return { records: samples, isSample: true };
+    }
+
+    function saveState(records, isSample) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+        localStorage.setItem(SAMPLE_FLAG_KEY, String(Boolean(isSample)));
+      } catch (e) { /* storage blocked */ }
+    }
+
+    let state = {
+      ...loadState(),
+      filter: 'all',
+      showPulse: false
+    };
+
+    let bpChart = null;
+    let toastTimer = null;
+    let confirmCallback = null;
+
+    function showToast(message, isError = false) {
+      const toast = document.getElementById('toast');
+      const inner = document.getElementById('toastInner');
+      const text = document.getElementById('toastText');
+      const icon = document.getElementById('toastIcon');
+      text.textContent = message;
+      inner.className = `flex items-center gap-2.5 rounded-xl px-4 py-3 text-sm font-medium text-white shadow-lg ${isError ? 'bg-rose-700' : 'bg-slate-900'}`;
+      icon.setAttribute('data-lucide', isError ? 'alert-circle' : 'check-circle-2');
+      icon.className = `h-4 w-4 ${isError ? 'text-rose-200' : 'text-emerald-400'}`;
+      if (window.lucide) lucide.createIcons();
+      toast.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.add('hidden'), 2800);
+    }
+
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById('confirmTitle').textContent = title;
+      document.getElementById('confirmMessage').textContent = message;
+      confirmCallback = onConfirm;
+      const modal = document.getElementById('confirmModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeConfirmModal() {
+      const modal = document.getElementById('confirmModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      confirmCallback = null;
+    }
+
+    function getFilteredRecords() {
+      const sorted = [...state.records].sort((a, b) => new Date(b.measuredAt) - new Date(a.measuredAt));
+      if (state.filter === 'all') return sorted;
+      if (state.filter === '7d') {
+        const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+        return sorted.filter((r) => new Date(r.measuredAt).getTime() >= cutoff);
+      }
+      return sorted.filter((r) => r.period === state.filter);
+    }
+
+    function renderKPIs() {
+      const sorted = [...state.records].sort((a, b) => new Date(b.measuredAt) - new Date(a.measuredAt));
+      const latest = sorted[0];
+
+      const badgeEl = document.getElementById('kpiLatestBadge');
+      const valEl = document.getElementById('kpiLatestValue');
+      const subEl = document.getElementById('kpiLatestSub');
+      const alertEl = document.getElementById('bpAlertBanner');
+
+      if (!latest) {
+        badgeEl.textContent = 'ยังไม่มีข้อมูล';
+        badgeEl.className = 'rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600';
+        valEl.innerHTML = '-- / -- <span class="text-xs font-medium text-slate-400">mmHg</span>';
+        subEl.textContent = 'ชีพจร -- bpm';
+        alertEl.classList.add('hidden');
+      } else {
+        const status = classifyBP(latest.sys, latest.dia);
+        badgeEl.textContent = status.label;
+        badgeEl.className = `rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${status.badgeClass}`;
+        valEl.innerHTML = `${latest.sys} / ${latest.dia} <span class="text-xs font-medium text-slate-400">mmHg</span>`;
+        subEl.textContent = `ชีพจร ${latest.pulse} bpm • ${formatThaiDateTime(latest.measuredAt)}`;
+
+        if (status.level === 'crisis') {
+          alertEl.className = 'rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900';
+          alertEl.innerHTML = `<strong>คำเตือนค่าความดันสูงมาก (${latest.sys}/${latest.dia} mmHg):</strong> แนะนำให้นั่งพักนิ่งๆ 5 นาทีแล้ววัดซ้ำ หากยังสูงหรือมีอาการผิดปกติ เช่น แน่นหน้าอก เวียนศีรษะ ควรพบแพทย์ทันที`;
+        } else if (status.level === 'high') {
+          alertEl.className = 'rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900';
+          alertEl.innerHTML = `<strong>แจ้งเตือน:</strong> ค่าล่าสุด (${latest.sys}/${latest.dia} mmHg) สูงกว่าเกณฑ์การวัดที่บ้าน (≥ 135/85 mmHg) แนะนำให้ติดตามแนวโน้มต่อเนื่องและปรึกษาแพทย์เมื่อถึงนัด`;
+        } else {
+          alertEl.classList.add('hidden');
+        }
+      }
+
+      const cutoff7d = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      const recent7d = sorted.filter((r) => new Date(r.measuredAt).getTime() >= cutoff7d);
+      const avgVal = document.getElementById('kpiAvgValue');
+      const avgSub = document.getElementById('kpiAvgSub');
+      if (recent7d.length === 0) {
+        avgVal.innerHTML = '-- / -- <span class="text-xs font-medium text-slate-400">mmHg</span>';
+        avgSub.textContent = 'ยังไม่มีข้อมูลใน 7 วันล่าสุด';
+      } else {
+        const avgSys = Math.round(recent7d.reduce((s, r) => s + r.sys, 0) / recent7d.length);
+        const avgDia = Math.round(recent7d.reduce((s, r) => s + r.dia, 0) / recent7d.length);
+        const avgPulse = Math.round(recent7d.reduce((s, r) => s + r.pulse, 0) / recent7d.length);
+        avgVal.innerHTML = `${avgSys} / ${avgDia} <span class="text-xs font-medium text-slate-400">mmHg</span>`;
+        avgSub.textContent = `ชีพจรเฉลี่ย ${avgPulse} bpm (จาก ${recent7d.length} ครั้ง)`;
+      }
+
+      const highCount = state.records.filter((r) => r.sys >= 135 || r.dia >= 85).length;
+      const irregCount = state.records.filter((r) => r.irregular).length;
+      document.getElementById('kpiCountValue').innerHTML = `${state.records.length} <span class="text-xs font-medium text-slate-400">ครั้ง</span>`;
+      document.getElementById('kpiHighValue').innerHTML = `${highCount} <span class="text-xs font-medium text-slate-400">ครั้ง</span>`;
+      document.getElementById('kpiHighSub').textContent = `หัวใจเต้นผิดปกติ ${irregCount} ครั้ง`;
+
+      const notice = document.getElementById('sampleNotice');
+      if (state.isSample && state.records.length > 0) {
+        notice.classList.remove('hidden');
+        notice.classList.add('flex');
+      } else {
+        notice.classList.add('hidden');
+        notice.classList.remove('flex');
+      }
+    }
+
+    function renderChart() {
+      const filtered = getFilteredRecords().reverse(); // oldest -> newest for chart
+      const emptyEl = document.getElementById('chartEmptyState');
+      const canvas = document.getElementById('bpChart');
+
+      if (filtered.length === 0) {
+        emptyEl.classList.remove('hidden');
+        emptyEl.classList.add('flex');
+        if (bpChart) {
+          bpChart.destroy();
+          bpChart = null;
+        }
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      emptyEl.classList.remove('flex');
+
+      const labels = filtered.map((r) => formatShortLabel(r.measuredAt));
+      const datasets = [
+        {
+          label: 'SYS (ตัวบน)',
+          data: filtered.map((r) => r.sys),
+          borderColor: '#0F4C81',
+          backgroundColor: 'rgba(15, 76, 129, 0.08)',
+          borderWidth: 2.5,
+          tension: 0.3,
+          pointRadius: 4,
+          pointHoverRadius: 6,
+          fill: false
+        },
+        {
+          label: 'DIA (ตัวล่าง)',
+          data: filtered.map((r) => r.dia),
+          borderColor: '#0D9488',
+          backgroundColor: 'rgba(13, 148, 136, 0.08)',
+          borderWidth: 2.5,
+          tension: 0.3,
+          pointRadius: 4,
+          pointHoverRadius: 6,
+          fill: false
+        },
+        {
+          label: 'เกณฑ์ SYS 135',
+          data: filtered.map(() => 135),
+          borderColor: 'rgba(217, 119, 6, 0.55)',
+          borderWidth: 1.5,
+          borderDash: [5, 5],
+          pointRadius: 0,
+          fill: false
+        },
+        {
+          label: 'เกณฑ์ DIA 85',
+          data: filtered.map(() => 85),
+          borderColor: 'rgba(217, 119, 6, 0.35)',
+          borderWidth: 1.2,
+          borderDash: [4, 4],
+          pointRadius: 0,
+          fill: false
+        }
+      ];
+
+      if (state.showPulse) {
+        datasets.push({
+          label: 'ชีพจร (bpm)',
+          data: filtered.map((r) => r.pulse),
+          borderColor: '#7C3AED',
+          backgroundColor: 'rgba(124, 58, 237, 0.08)',
+          borderWidth: 2,
+          tension: 0.3,
+          pointRadius: 3,
+          borderDash: [2, 2],
+          fill: false
+        });
+      }
+
+      if (bpChart) bpChart.destroy();
+      bpChart = new Chart(canvas.getContext('2d'), {
+        type: 'line',
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: {
+              position: 'bottom',
+              labels: { boxWidth: 12, font: { size: 11 } }
+            },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y}`
+              }
+            }
+          },
+          scales: {
+            x: {
+              ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 6, font: { size: 10 } },
+              grid: { display: false }
+            },
+            y: {
+              suggestedMin: 55,
+              suggestedMax: 155,
+              ticks: { font: { size: 11 } },
+              grid: { color: '#E2E8F0' }
+            }
+          }
+        }
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderHistory() {
+      const filtered = getFilteredRecords();
+      const tbody = document.getElementById('historyBody');
+      const emptyEl = document.getElementById('historyEmpty');
+      document.getElementById('historySummary').textContent = `แสดง ${filtered.length} จาก ${state.records.length} รายการ (เรียงจากล่าสุด)`;
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '';
+        emptyEl.classList.remove('hidden');
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      tbody.innerHTML = filtered.map((r) => {
+        const status = classifyBP(r.sys, r.dia);
+        const irregTag = r.irregular
+          ? `<span class="ml-1 inline-flex items-center rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700" title="หัวใจเต้นผิดปกติ">♡ ผิดปกติ</span>`
+          : '';
+        return `
+          <tr class="hover:bg-slate-50/70">
+            <td class="whitespace-nowrap px-5 py-3 font-medium text-slate-800">${escapeHtml(formatThaiDateTime(r.measuredAt))}</td>
+            <td class="whitespace-nowrap px-3 py-3 text-slate-600">${escapeHtml(r.period)} <span class="text-[11px] text-slate-400">(${escapeHtml(r.arm || 'ซ้าย')})</span></td>
+            <td class="tabular-nums whitespace-nowrap px-3 py-3 font-bold text-slate-900">${r.sys} / ${r.dia}</td>
+            <td class="tabular-nums whitespace-nowrap px-3 py-3 text-slate-700">${r.pulse} bpm${irregTag}</td>
+            <td class="whitespace-nowrap px-3 py-3"><span class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${status.badgeClass}">${status.label}</span></td>
+            <td class="max-w-[180px] truncate px-3 py-3 text-slate-500" title="${escapeHtml(r.note || '')}">${escapeHtml(r.note || '-')}</td>
+            <td class="whitespace-nowrap px-4 py-3 text-right">
+              <button type="button" data-delete-id="${escapeHtml(r.id)}" class="delete-row-btn rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600" title="ลบรายการนี้">
+                <i data-lucide="trash-2" class="h-4 w-4"></i>
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      if (window.lucide) lucide.createIcons();
+      tbody.querySelectorAll('.delete-row-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-delete-id');
+          openConfirmModal('ลบรายการบันทึก', 'คุณต้องการลบค่าความดันรายการนี้ใช่หรือไม่?', () => {
+            state.records = state.records.filter((item) => item.id !== id);
+            saveState(state.records, state.isSample);
+            renderAll();
+            if (sheetConfig.url) {
+              postToGoogleSheet({ action: 'delete', id }).then((ok) => {
+                if (ok) showToast('ลบรายการจาก Google Sheets แล้ว');
+              });
+            } else {
+              showToast('ลบรายการเรียบร้อยแล้ว');
+            }
+          });
+        });
+      });
+    }
+
+    function renderAll() {
+      renderKPIs();
+      renderChart();
+      renderHistory();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // Simulated OCR Helper
+    function runSimulatedOcr(imageSrc, presetValues) {
+      const box = document.getElementById('ocrPreviewBox');
+      const img = document.getElementById('ocrPreviewImg');
+      const lcd = document.getElementById('ocrSimulatedLcd');
+      const statusText = document.getElementById('ocrStatusText');
+      const hintText = document.getElementById('ocrHintText');
+
+      box.classList.remove('hidden');
+      if (imageSrc) {
+        img.src = imageSrc;
+        img.classList.remove('hidden');
+        lcd.classList.add('hidden');
+      } else {
+        img.classList.add('hidden');
+        lcd.classList.remove('hidden');
+        document.getElementById('lcdSys').textContent = presetValues.sys;
+        document.getElementById('lcdDia').textContent = presetValues.dia;
+        document.getElementById('lcdPulse').textContent = presetValues.pulse;
+      }
+
+      statusText.innerHTML = `<span class="inline-block h-2 w-2 animate-pulse rounded-full bg-amber-500"></span> กำลังอ่านตัวเลขจากหน้าจอ LCD...`;
+      hintText.textContent = 'จำลองการเรียก AI Vision API เพื่อดึงค่า SYS, DIA, PULSE';
+
+      setTimeout(() => {
+        document.getElementById('sysInput').value = presetValues.sys;
+        document.getElementById('diaInput').value = presetValues.dia;
+        document.getElementById('pulseInput').value = presetValues.pulse;
+        document.getElementById('irregularInput').checked = Boolean(presetValues.irregular);
+
+        statusText.innerHTML = `<span class="inline-block h-2 w-2 rounded-full bg-emerald-500"></span> จำลองอ่านค่าสำเร็จ: ${presetValues.sys}/${presetValues.dia} mmHg • ${presetValues.pulse} bpm`;
+        hintText.textContent = 'กรุณาตรวจสอบตัวเลขให้ตรงกับหน้าจอเครื่องแล้วกด "ยืนยันและบันทึกค่า"';
+        showToast('เติมค่าจาก OCR จำลองแล้ว กรุณาตรวจสอบก่อนบันทึก');
+      }, 650);
+    }
+
+    function exportCsv() {
+      if (state.records.length === 0) {
+        showToast('ยังไม่มีข้อมูลสำหรับ Export', true);
+        return;
+      }
+      const headers = ['วัน/เวลา', 'ช่วงเวลา', 'แขน', 'SYS (mmHg)', 'DIA (mmHg)', 'PULSE (bpm)', 'หัวใจเต้นผิดปกติ', 'สถานะ', 'หมายเหตุ'];
+      const sorted = [...state.records].sort((a, b) => new Date(b.measuredAt) - new Date(a.measuredAt));
+      const rows = sorted.map((r) => {
+        const status = classifyBP(r.sys, r.dia).label;
+        const noteSafe = `"${String(r.note || '').replace(/"/g, '""')}"`;
+        return [
+          `"${formatThaiDateTime(r.measuredAt)}"`,
+          r.period,
+          r.arm || 'ซ้าย',
+          r.sys,
+          r.dia,
+          r.pulse,
+          r.irregular ? 'ใช่' : 'ไม่ใช่',
+          status,
+          noteSafe
+        ].join(',');
+      });
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `omron-bp-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('ดาวน์โหลดไฟล์ CSV เรียบร้อยแล้ว');
+    }
+
+    // Initialize default form date/time
+    function resetDefaultDateTime() {
+      const now = new Date();
+      document.getElementById('measuredAtInput').value = toLocalDateTimeInput(now);
+      const h = now.getHours();
+      document.getElementById('periodSelect').value = h < 12 ? 'เช้า' : (h >= 17 ? 'เย็น' : 'อื่นๆ');
+    }
+
+    // Auto-advance focus on 3-digit entry
+    document.getElementById('sysInput').addEventListener('input', (e) => {
+      if (e.target.value.length >= 3 && Number(e.target.value) >= 60) {
+        document.getElementById('diaInput').focus();
+      }
+    });
+    document.getElementById('diaInput').addEventListener('input', (e) => {
+      if (e.target.value.length >= 2 && Number(e.target.value) >= 40 && Number(e.target.value) <= 99 && e.target.value.length === 2) {
+        // let user type 3 digits if needed (e.g. 105)
+      }
+    });
+
+    // OCR handlers
+    const demoPresets = [
+      { sys: 129, dia: 82, pulse: 73, irregular: false },
+      { sys: 141, dia: 89, pulse: 80, irregular: false },
+      { sys: 134, dia: 86, pulse: 77, irregular: true }
+    ];
+    let demoIdx = 0;
+
+    document.getElementById('demoOcrBtn').addEventListener('click', () => {
+      const preset = demoPresets[demoIdx % demoPresets.length];
+      demoIdx++;
+      runSimulatedOcr(null, preset);
+    });
+
+    document.getElementById('photoInput').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const preset = demoPresets[demoIdx % demoPresets.length];
+        demoIdx++;
+        runSimulatedOcr(reader.result, preset);
+      };
+      reader.readAsDataURL(file);
+      e.target.value = '';
+    });
+
+    // Form submit
+    document.getElementById('bpForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const sys = Number(document.getElementById('sysInput').value);
+      const dia = Number(document.getElementById('diaInput').value);
+      const pulse = Number(document.getElementById('pulseInput').value);
+      const measuredAt = document.getElementById('measuredAtInput').value;
+      const period = document.getElementById('periodSelect').value;
+      const arm = document.querySelector('input[name="arm"]:checked')?.value || 'ซ้าย';
+      const irregular = document.getElementById('irregularInput').checked;
+      const note = document.getElementById('noteInput').value.trim();
+      const errEl = document.getElementById('formError');
+
+      let error = '';
+      if (!sys || !dia || !pulse) error = 'กรุณากรอกค่า SYS, DIA และ PULSE ให้ครบทั้ง 3 ช่อง';
+      else if (sys < 60 || sys > 260) error = 'ค่า SYS ต้องอยู่ในช่วง 60–260 mmHg ตามสเปกเครื่อง';
+      else if (dia < 40 || dia > 215) error = 'ค่า DIA ต้องอยู่ในช่วง 40–215 mmHg ตามสเปกเครื่อง';
+      else if (pulse < 40 || pulse > 180) error = 'ค่าชีพจรต้องอยู่ในช่วง 40–180 bpm ตามสเปกเครื่อง';
+      else if (sys <= dia) error = 'ค่า SYS (ตัวบน) ต้องมากกว่า DIA (ตัวล่าง)';
+      else if (!measuredAt) error = 'กรุณาเลือกวันและเวลาที่วัด';
+
+      if (error) {
+        errEl.textContent = error;
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      errEl.classList.add('hidden');
+      const newRecord = {
+        id: 'bp-' + Date.now(),
+        measuredAt,
+        period,
+        sys,
+        dia,
+        pulse,
+        arm,
+        irregular,
+        note
+      };
+
+      state.records.unshift(newRecord);
+      state.isSample = false;
+      saveState(state.records, false);
+
+      document.getElementById('sysInput').value = '';
+      document.getElementById('diaInput').value = '';
+      document.getElementById('pulseInput').value = '';
+      document.getElementById('irregularInput').checked = false;
+      document.getElementById('noteInput').value = '';
+      document.getElementById('ocrPreviewBox').classList.add('hidden');
+      resetDefaultDateTime();
+
+      renderAll();
+      if (sheetConfig.url) {
+        const statusLabel = classifyBP(sys, dia).label;
+        postToGoogleSheet({ action: 'add', record: { ...newRecord, status: statusLabel } }).then((ok) => {
+          if (ok) showToast(`บันทึก ${sys}/${dia} mmHg และซิงก์ขึ้น Google Sheets แล้ว`);
+        });
+      } else {
+        showToast(`บันทึกค่า ${sys}/${dia} mmHg เรียบร้อยแล้ว`);
+      }
+    });
+
+    // Filters & Chart toggle
+    document.querySelectorAll('.filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.filter = btn.getAttribute('data-filter');
+        document.querySelectorAll('.filter-btn').forEach((b) => {
+          const active = b === btn;
+          b.className = active
+            ? 'filter-btn rounded-full bg-[#0F4C81] px-3 py-1 text-xs font-semibold text-white'
+            : 'filter-btn rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200';
+        });
+        renderChart();
+        renderHistory();
+      });
+    });
+
+    document.getElementById('togglePulseChart').addEventListener('change', (e) => {
+      state.showPulse = e.target.checked;
+      renderChart();
+    });
+
+    document.getElementById('exportCsvBtn').addEventListener('click', exportCsv);
+
+    document.getElementById('clearAllBtn').addEventListener('click', () => {
+      openConfirmModal('ล้างข้อมูลตัวอย่าง', 'ต้องการลบข้อมูลตัวอย่างทั้งหมดเพื่อเริ่มบันทึกข้อมูลจริงใช่หรือไม่?', () => {
+        state.records = [];
+        state.isSample = false;
+        saveState([], false);
+        renderAll();
+        showToast('ล้างข้อมูลตัวอย่างแล้ว พร้อมบันทึกค่าจริง');
+      });
+    });
+
+    document.getElementById('confirmCancelBtn').addEventListener('click', closeConfirmModal);
+    document.getElementById('confirmOkBtn').addEventListener('click', () => {
+      if (confirmCallback) confirmCallback();
+      closeConfirmModal();
+    });
+    document.getElementById('confirmModal').addEventListener('click', (e) => {
+      if (e.target.id === 'confirmModal') closeConfirmModal();
+    });
+
+    // Google Sheets Modal Listeners
+    const sheetModal = document.getElementById('sheetModal');
+    function openSheetModal() {
+      document.getElementById('sheetUrlInput').value = sheetConfig.url;
+      document.getElementById('sheetTokenInput').value = sheetConfig.token;
+      sheetModal.classList.remove('hidden');
+      sheetModal.classList.add('flex');
+      if (window.lucide) lucide.createIcons();
+    }
+    function closeSheetModal() {
+      sheetModal.classList.add('hidden');
+      sheetModal.classList.remove('flex');
+    }
+    document.getElementById('openSheetModalBtn').addEventListener('click', openSheetModal);
+    document.getElementById('closeSheetModalBtn').addEventListener('click', closeSheetModal);
+    sheetModal.addEventListener('click', (e) => {
+      if (e.target.id === 'sheetModal') closeSheetModal();
+    });
+    document.getElementById('saveSheetConfigBtn').addEventListener('click', async () => {
+      const url = document.getElementById('sheetUrlInput').value.trim();
+      const token = document.getElementById('sheetTokenInput').value.trim();
+      if (!url) {
+        updateSheetIndicator('กรุณาวาง URL ของ Google Apps Script Web App', 'error');
+        return;
+      }
+      sheetConfig = { url, token };
+      saveSheetConfig(sheetConfig);
+      await fetchFromGoogleSheet(true);
+    });
+    document.getElementById('syncNowBtn').addEventListener('click', () => {
+      fetchFromGoogleSheet(true);
+    });
+    document.getElementById('disconnectSheetBtn').addEventListener('click', () => {
+      sheetConfig = { url: '', token: '' };
+      saveSheetConfig(sheetConfig);
+      document.getElementById('sheetUrlInput').value = '';
+      document.getElementById('sheetTokenInput').value = '';
+      updateSheetIndicator('สถานะ: ยังไม่ได้เชื่อมต่อ (บันทึกเฉพาะในเครื่องนี้)', 'idle');
+      showToast('ยกเลิกการเชื่อมต่อ Google Sheets แล้ว');
+    });
+
+    // Boot
+    resetDefaultDateTime();
+    renderAll();
+    if (sheetConfig.url) {
+      fetchFromGoogleSheet(false);
+    }
+  </script>
+</body>
+</html>
