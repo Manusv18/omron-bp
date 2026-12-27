@@ -108,7 +108,7 @@
         </div>
         <div class="min-w-0">
           <h1 class="truncate text-base font-bold text-slate-900 sm:text-lg">บันทึกความดันโลหิต</h1>
-          <p class="truncate text-xs text-slate-500">Omron HEM-7183-CAP (EZ Power • กรอกด่วน / จำลอง OCR)</p>
+          <p class="truncate text-xs text-slate-500">Omron HEM-7183-CAP (EZ Power • กรอกด่วน / AI Vision OCR)</p>
         </div>
       </div>
       <div class="flex shrink-0 items-center gap-2">
@@ -194,7 +194,7 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2 text-xs font-semibold text-slate-700">
               <i data-lucide="camera" class="h-4 w-4 text-[#0F4C81]"></i>
-              <span>ถ่ายรูปหน้าจอ Omron (จำลอง OCR)</span>
+              <span>ถ่ายรูปหน้าจอ Omron (AI Vision OCR)</span>
             </div>
             <div class="flex items-center gap-1.5">
               <button id="demoOcrBtn" type="button" class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-[#0F4C81] hover:bg-slate-50">
@@ -223,7 +223,7 @@
             </div>
           </div>
           <p class="mt-2 text-[11px] text-slate-500">
-            หมายเหตุ: โหมดตัวอย่างนี้จำลองผลการอ่าน OCR บนเบราว์เซอร์ (ไม่ได้ส่งรูปไปยังเซิร์ฟเวอร์ AI จริง)
+            ปุ่ม "ถ่าย / เลือกรูป" จะย่อภาพ (≤1024px) แล้วส่งไปยัง Google Apps Script (action: "ocr") เพื่ออ่านค่าจริง ส่วน "ลองภาพจำลอง" ใช้สำหรับทดสอบหน้าจอ
           </p>
         </div>
 
@@ -957,16 +957,102 @@
       runSimulatedOcr(null, preset);
     });
 
+    function compressImageToBase64(file, maxWidth = 1024, quality = 0.82) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(file);
+        img.onload = () => {
+          const scale = Math.min(1, maxWidth / img.width);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(objectUrl);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          resolve({ dataUrl, base64: dataUrl.split(',')[1], mimeType: 'image/jpeg' });
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error('ไม่สามารถเปิดไฟล์รูปภาพได้'));
+        };
+        img.src = objectUrl;
+      });
+    }
+
+    async function runRealOcr(file) {
+      const box = document.getElementById('ocrPreviewBox');
+      const img = document.getElementById('ocrPreviewImg');
+      const lcd = document.getElementById('ocrSimulatedLcd');
+      const statusText = document.getElementById('ocrStatusText');
+      const hintText = document.getElementById('ocrHintText');
+
+      box.classList.remove('hidden');
+      lcd.classList.add('hidden');
+      img.classList.remove('hidden');
+
+      try {
+        const { dataUrl, base64, mimeType } = await compressImageToBase64(file, 1024, 0.82);
+        img.src = dataUrl;
+
+        if (!sheetConfig.url || !sheetConfig.url.startsWith('https://script.google.com/')) {
+          statusText.innerHTML = `<span class="inline-block h-2 w-2 rounded-full bg-amber-500"></span> ยังไม่ได้เชื่อม Google Apps Script`;
+          hintText.textContent = 'กดปุ่ม "Google Sheets" มุมขวาบนเพื่อวาง URL /exec ก่อนใช้งาน OCR จริง';
+          showToast('กรุณาเชื่อมต่อ Google Apps Script URL ก่อนใช้ OCR จริง', true);
+          openSheetModal();
+          return;
+        }
+
+        statusText.innerHTML = `<span class="inline-block h-2 w-2 animate-pulse rounded-full bg-amber-500"></span> กำลังส่งรูปให้ AI Vision อ่านค่า...`;
+        hintText.textContent = 'กำลังวิเคราะห์ตัวเลข 7-segment บนหน้าจอ Omron HEM-7183-CAP';
+
+        const res = await fetch(sheetConfig.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'ocr',
+            imageBase64: base64,
+            mimeType,
+            token: sheetConfig.token
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          throw new Error(data.error || 'อ่านค่าจากรูปไม่สำเร็จ');
+        }
+
+        const sys = Number(data.systolic);
+        const dia = Number(data.diastolic);
+        const pulse = Number(data.pulse);
+        const irregular = Boolean(data.irregular);
+
+        if (!sys || !dia || !pulse || sys < 60 || sys > 260 || dia < 40 || dia > 215 || pulse < 40 || pulse > 180 || sys <= dia) {
+          statusText.innerHTML = `<span class="inline-block h-2 w-2 rounded-full bg-rose-500"></span> ค่าที่อ่านได้ไม่สมบูรณ์ (${sys || '-'}/${dia || '-'}, ชีพจร ${pulse || '-'})`;
+          hintText.textContent = data.note || 'กรุณาถ่ายใหม่ในที่แสงสว่าง หลบแสงสะท้อน หรือกรอกตัวเลขเอง';
+          showToast('ตัวเลขอยู่นอกช่วงเครื่องวัด กรุณาตรวจสอบหรือถ่ายใหม่', true);
+          return;
+        }
+
+        document.getElementById('sysInput').value = sys;
+        document.getElementById('diaInput').value = dia;
+        document.getElementById('pulseInput').value = pulse;
+        document.getElementById('irregularInput').checked = irregular;
+
+        statusText.innerHTML = `<span class="inline-block h-2 w-2 rounded-full bg-emerald-500"></span> อ่านค่าสำเร็จ: ${sys}/${dia} mmHg • ${pulse} bpm`;
+        hintText.textContent = 'กรุณาเทียบกับรูปหน้าจอเครื่องให้ถูกต้องแล้วกด "ยืนยันและบันทึกค่า"';
+        showToast(`อ่านค่าจากรูปสำเร็จ: ${sys}/${dia} mmHg`);
+      } catch (err) {
+        statusText.innerHTML = `<span class="inline-block h-2 w-2 rounded-full bg-rose-500"></span> อ่านค่าไม่สำเร็จ`;
+        hintText.textContent = err.message || 'เกิดข้อผิดพลาดในการเชื่อมต่อ Apps Script';
+        showToast(`OCR ไม่สำเร็จ: ${err.message}`, true);
+      }
+    }
+
     document.getElementById('photoInput').addEventListener('change', (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const preset = demoPresets[demoIdx % demoPresets.length];
-        demoIdx++;
-        runSimulatedOcr(reader.result, preset);
-      };
-      reader.readAsDataURL(file);
+      runRealOcr(file);
       e.target.value = '';
     });
 
